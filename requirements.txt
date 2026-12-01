@@ -1,0 +1,6 @@
+pymupdf>=1.24
+streamlit>=1.40
+ebooklib>=0.18
+pandas
+requests
+python-dotenv
