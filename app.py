@@ -1,5 +1,7 @@
 """PDF Kitap Çevirmeni: streamlit run app.py"""
 import os
+import threading
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -76,6 +78,31 @@ st.subheader(s["name"])
 st.caption(f"{book.text_len:,} karakter · {n_img} görsel".replace(",", "."))
 
 
+@st.cache_resource
+def jobs():
+    return {}
+
+
+def start_job(folder, cfg):
+    job = {"start": time.time(), "stop": False, "error": None}
+
+    def work():
+        b = Book(folder)
+        try:
+            while not job["stop"] and b.translate_next(cfg):
+                pass
+        except QuotaExhausted as e:
+            job["error"] = f"{e} Daha sonra 'Devam et' ile kaldığı yerden sürdürebilirsin ya da Ollama'ya geçebilirsin."
+        except requests.ConnectionError:
+            job["error"] = "Ollama'ya bağlanılamadı. Ollama uygulaması açık mı?"
+        except Exception as e:
+            job["error"] = f"Hata: {e}"
+
+    job["thread"] = threading.Thread(target=work, daemon=True)
+    jobs()[str(folder)] = job
+    job["thread"].start()
+
+
 def run(fn, *a):
     try:
         return fn(*a)
@@ -104,30 +131,51 @@ if s["analysis"]:
     df = pd.DataFrame(s["glossary"] or [{"term": "", "tr": "", "note": ""}])
     ed = st.data_editor(df, num_rows="dynamic", width="stretch", hide_index=True,
                         column_config={"term": "Terim", "tr": "Türkçe", "note": "Not"})
-    if st.button("Sözlüğü kaydet"):
+    job_now = jobs().get(str(book.dir))
+    if job_now and job_now["thread"].is_alive():
+        st.caption("Çeviri sürerken sözlük değiştirilemez. Önce durdur.")
+    elif st.button("Sözlüğü kaydet"):
         s["glossary"] = [r for r in ed.fillna("").to_dict("records") if str(r["term"]).strip()]
         book.save()
         st.success("Kaydedildi.")
 
     # ------------------------------------------------------------ 3) Çeviri
     st.markdown("### 3. Çevir")
-    book.prepare(chunk_size)
+    job = jobs().get(str(book.dir))
+    running = bool(job and job["thread"].is_alive())
+    if not running:
+        book.prepare(chunk_size)
     total = len(s["chunks"])
+
+    @st.fragment(run_every=2 if running else None)
+    def progress_panel():
+        j = jobs().get(str(book.dir))
+        b = Book(book.dir)
+        done = sum(1 for o in b.s["out"] if o)
+        alive = bool(j and j["thread"].is_alive())
+        st.progress(done / total if total else 0, text=f"{done}/{total} bölüm çevrildi")
+        if alive:
+            sec = int(time.time() - j["start"])
+            st.info(f"⏳ Çeviri sürüyor: bölüm {min(done + 1, total)}/{total} çevriliyor... "
+                    f"(geçen süre {sec // 60} dk {sec % 60} sn). Bu sayfayı kapatsan da devam eder.")
+            if st.button("Durdur"):
+                j["stop"] = True
+                st.info("Mevcut bölüm bitince duracak.")
+        elif running:  # az önce bitti
+            st.rerun(scope="app")
+        if j and j.get("error"):
+            st.error(j["error"])
+
+    progress_panel()
     done = sum(1 for o in s["out"] if o)
-    bar = st.progress(done / total if total else 0, text=f"{done}/{total} bölüm çevrildi")
-    c1, c2 = st.columns(2)
-    if done < total and c1.button("Çevir" if done == 0 else "Devam et", type="primary"):
-        while True:
-            left = run(book.translate_next, cfg)
-            if left is None:
-                break
-            done = total - left
-            bar.progress(done / total, text=f"{done}/{total} bölüm çevrildi")
-            if left == 0:
-                st.rerun()
-    if done and c2.button("Çeviriyi sıfırla"):
-        book.reset_translation()
-        st.rerun()
+    if not running:
+        c1, c2 = st.columns(2)
+        if done < total and c1.button("Çevir" if done == 0 else "Devam et", type="primary"):
+            start_job(book.dir, dict(cfg))
+            st.rerun()
+        if done and c2.button("Çeviriyi sıfırla"):
+            book.reset_translation()
+            st.rerun()
 
     if done:
         with st.expander("Önizleme"):
