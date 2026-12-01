@@ -108,34 +108,43 @@ class QuotaExhausted(Exception):
     pass
 
 
-def ask_gemini(prompt, model, key, system=None, json_mode=False):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+def ask_gemini(prompt, models, key, system=None, json_mode=False):
+    """models: virgülle ayrılmış liste. Biri yoğun/erişilemezse sıradakine geçer."""
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.3}}
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
     if json_mode:
         body["generationConfig"]["responseMimeType"] = "application/json"
-    for attempt in range(6):
-        r = requests.post(url, json=body, headers={"x-goog-api-key": key}, timeout=300)
-        if r.status_code == 200:
-            d = r.json()
-            try:
-                return "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"])
-            except (KeyError, IndexError):
-                raise RuntimeError(f"Gemini boş yanıt verdi: {str(d)[:300]}")
-        if r.status_code == 429:
-            msg = r.text
-            if "PerDay" in msg or "per day" in msg.lower():
-                raise QuotaExhausted("Gemini günlük ücretsiz kotası doldu.")
-            m = re.search(r'"retryDelay":\s*"(\d+)', msg)
-            time.sleep(int(m.group(1)) + 2 if m else 30)
-            continue
-        if r.status_code >= 500:
-            time.sleep(10 * (attempt + 1))
-            continue
-        raise RuntimeError(f"Gemini hatası {r.status_code}: {r.text[:300]}")
-    raise QuotaExhausted("Gemini sürekli kota hatası veriyor.")
+    names = [m.strip() for m in models.split(",") if m.strip()]
+    last = ""
+    for rnd in range(4):  # tüm listeyi birkaç tur dene
+        quota_day = 0
+        for model in names:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            r = requests.post(url, json=body, headers={"x-goog-api-key": key}, timeout=300)
+            if r.status_code == 200:
+                d = r.json()
+                try:
+                    parts = d["candidates"][0]["content"]["parts"]
+                    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+                except (KeyError, IndexError):
+                    raise RuntimeError(f"Gemini boş yanıt verdi: {str(d)[:300]}")
+            last = f"{model}: {r.status_code} {r.text[:200]}"
+            if r.status_code == 429:
+                if "PerDay" in r.text or "per day" in r.text.lower():
+                    quota_day += 1
+                    continue
+                m = re.search(r'"retryDelay":\s*"(\d+)', r.text)
+                time.sleep(int(m.group(1)) + 2 if m else 20)
+            elif r.status_code in (404, 503) or r.status_code >= 500:
+                continue  # sıradaki modeli dene
+            else:
+                raise RuntimeError(f"Gemini hatası {last}")
+        if quota_day == len(names):
+            raise QuotaExhausted("Gemini günlük ücretsiz kotası doldu.")
+        time.sleep(15 * (rnd + 1))
+    raise QuotaExhausted(f"Gemini şu an yanıt vermiyor ({last}).")
 
 
 def ask_ollama(prompt, model, system=None, json_mode=False, host="http://localhost:11434"):

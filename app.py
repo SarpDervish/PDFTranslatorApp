@@ -33,7 +33,8 @@ with st.sidebar:
     om = ollama_models()
     engines = ["Gemini (ücretsiz API)", "Ollama (yerel, sınırsız)"]
     engine = st.radio("Çeviri motoru", engines, index=0 if key else 1)
-    gemini_model = st.text_input("Gemini modeli", os.environ.get("GEMINI_MODEL", "gemini-flash-latest"))
+    gemini_model = st.text_input("Gemini modelleri (sırayla denenir)",
+                                 os.environ.get("GEMINI_MODEL", "gemini-flash-latest, gemini-3.5-flash, gemini-flash-lite-latest"))
     if om:
         ollama_model = st.selectbox("Ollama modeli", om)
     else:
@@ -57,7 +58,7 @@ with tab_new:
             st.session_state.book = str(Book.create(up.getvalue(), up.name).dir)
 with tab_old:
     for d in books:
-        if st.button(d.name, key=d.name, use_container_width=True):
+        if st.button(d.name, key=d.name, width="stretch"):
             st.session_state.book = str(d)
 
 if "book" not in st.session_state:
@@ -97,7 +98,7 @@ if s["analysis"]:
     st.markdown("### 2. Terim sözlüğü")
     st.caption("Bir terimin aynen kalmasını istiyorsan 'Türkçe' sütununa orijinalini yaz. Satır ekleyip silebilirsin.")
     df = pd.DataFrame(s["glossary"] or [{"term": "", "tr": "", "note": ""}])
-    ed = st.data_editor(df, num_rows="dynamic", use_container_width=True, hide_index=True,
+    ed = st.data_editor(df, num_rows="dynamic", width="stretch", hide_index=True,
                         column_config={"term": "Terim", "tr": "Türkçe", "note": "Not"})
     if st.button("Sözlüğü kaydet"):
         s["glossary"] = [r for r in ed.fillna("").to_dict("records") if str(r["term"]).strip()]
