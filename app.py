@@ -41,8 +41,12 @@ with st.sidebar:
         ollama_model = st.text_input("Ollama modeli", "gemma3:12b")
         st.caption("Ollama çalışmıyor ya da model yok. README'ye bak.")
     fallback = st.checkbox("Gemini kotası dolunca Ollama ile devam et", value=bool(om))
-    if not key:
-        st.warning(".env dosyasında GEMINI_API_KEY yok.")
+    with st.expander("Gemini API anahtarı", expanded=not key):
+        new_key = st.text_input("Anahtar", value=key, type="password")
+        if st.button("Anahtarı kaydet") and new_key.strip():
+            Path(__file__).with_name(".env").write_text(f"GEMINI_API_KEY={new_key.strip()}\n")
+            os.environ["GEMINI_API_KEY"] = key = new_key.strip()
+            st.success("Kaydedildi.")
 
 cfg = {"engine": "gemini" if engine == engines[0] else "ollama", "key": key,
        "gemini_model": gemini_model, "ollama_model": ollama_model, "fallback": fallback}

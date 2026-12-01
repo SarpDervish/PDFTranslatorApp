@@ -13,10 +13,8 @@ Tamamen ücretsiz: **Gemini ücretsiz API** ve/veya Mac'inde yerel çalışan **
 ## Kurulum (Mac, bir kerelik)
 ```bash
 git clone https://github.com/SarpDervish/PDFTranslatorApp.git
-cd PDFTranslatorApp
-cp .env.example .env
-open -e .env     # GEMINI_API_KEY satırına anahtarını yaz, kaydet
 ```
+Gemini API anahtarını uygulamayı ilk açtığında sol menüdeki **"Gemini API anahtarı"** kutusuna yapıştırıp **Kaydet**'e basman yeterli.
 Python yoksa Terminal'de `xcode-select --install` çalıştır.
 
 ## Başlatma
